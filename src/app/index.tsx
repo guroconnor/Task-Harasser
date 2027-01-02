@@ -1,89 +1,61 @@
 import { Text, View, StyleSheet, Pressable, Button } from "react-native";
-import {useState} from 'react';
+import { useState, useEffect } from 'react';
 import TaskPopup from './task-popup';
 import TaskVisual from './task-visual';
 import * as Crypto from 'expo-crypto';
+import { InitializeDatabase } from './database/migrations';
+import { getTasks, addTask, wipeTable } from './database/queries';
+
 export default function Index() {
   const[isPressed, setIsPressed] = useState(false);
   const[typeTask, setTypeTask] = useState("");
-  const[taskArr, setTaskArr] = useState(() => {
-    let dummyArr = [];
-    for(let i = 0; i < 24; i++){
-      dummyArr.push([]);
+  const[taskArr, setTaskArr] = useState(() =>
+  Array.from({ length: 24 }, () => [])
+);//initalize so .map doesn't break on start
+
+  async function renderTasks() {
+    await InitializeDatabase();
+    const data = await getTasks();
+    const newArr = Array.from({ length: 24 }, () => []); //24 empty arrays
+    data.forEach(task => {
+    const date = new Date(task.due_date);
+      newArr[date.getHours()] = [...newArr[date.getHours()], task];
+      //needs status and type later
+      //newArr[index] = [...newArr[index], newObject];	 
+    });
+    setTaskArr(newArr);
     }
-    return dummyArr;
-    });//Initialize arr for each hour
+  
+  useEffect(() => {
+    renderTasks();
+  }, []);
 
   function buttonRender(type) {
     setTypeTask(type);
     setIsPressed(true);
   }
 
-  function mergeSortByMinutes(arr) {
-    //base case
-    if (arr.length <= 1) {
-      return(arr);
-    }
-    let mid = Math.floor(arr.length / 2);
-    //splice(startingindex, howmanytoberemoved)
-    let sortedLeft = mergeSortByMinutes(arr.toSpliced(mid, arr.length));
-    let sortedRight = mergeSortByMinutes(arr.toSpliced(0, mid));
-
-    return merge(sortedLeft, sortedRight);
-  }
-
-  function merge(leftArr, rightArr) {
-    //change to two pointers later(more efficient)
-    let newArr = [];
-    while(leftArr.length != 0 && rightArr.length != 0) {
-      if(leftArr[0].dueDate.getMinutes() > rightArr[0].dueDate.getMinutes()) {
-        newArr.push(rightArr[0]);
-        rightArr.splice(0, 1);
-      }
-      else {
-        newArr.push(leftArr[0]);
-        leftArr.splice(0, 1);
-      }
-    }
-    if(leftArr.length > 0) {
-      newArr.push(...leftArr);
-    }
-    if (rightArr.length > 0) {
-      newArr.push(...rightArr);
-    }
-    return newArr
-  }
-
-  function newTask(title, dueDate) {
+  async function newTask(title, dueDate) {
     setIsPressed(false);//remove prompt from screen
     const id = Crypto.randomUUID();
-    const hourIdx = dueDate.getHours();
-    setTaskArr(prev =>
-    {
-      const newArr = [...prev];
-      newArr[hourIdx] = [...newArr[hourIdx], { id: id, title: title, dueDate: dueDate }];
-      //object needs status and type later
-      //newArr[index] = [...newArr[index], newObject];
-      //only sort arr that has been appended
-      newArr[hourIdx] = mergeSortByMinutes(newArr[hourIdx]);
-      return newArr;
-	  }); //setTaskArr(prev objects + new object at hourIdx)
-	}
+    await addTask(id, title, dueDate.toISOString(), dueDate.getMinutes());// ISOString method makes sure string is being stored into SQL and not object
+   renderTasks();
+  }
 
   const timeArr = [];
   for(let i = 0; i < 24; i++) {
-    let h = i.toString();
-    if(h < 10) {
-      h = "0" + h;
+      let h = i.toString();
+      if(i < 10) {
+      h = "0" + i.toString();
     }
     timeArr.push(
-    <View>
+    <View key={i}>
       <Text>{h}:00</Text>
         {(taskArr[i]).map(task => (
           <TaskVisual
             key={task.id}
             title={task.title}
-            dueDate={task.dueDate.toLocaleTimeString("en-US", {
+            dueDate={new Date(task.due_date).toLocaleTimeString("en-US", {
               hour: "2-digit",
               minute: "2-digit",
               hourCycle: "h23"
@@ -104,8 +76,8 @@ export default function Index() {
         />
 
         <Button
-        onPress={() => buttonRender("repeating")}
-        title="+ recurring task"
+        onPress={wipeTable}
+        title="wipe table"
         color="black"
         />
       </View>
